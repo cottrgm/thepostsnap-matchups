@@ -4949,7 +4949,7 @@
       tr.appendChild(td('nd', sgn(A.xm, 1))); tr.appendChild(td('nd', sgn(H.xm, 1)));
       tr.appendChild(td('nd', fav.team + ' +' + num(Math.abs(fav.xm), 1))); X.tb.appendChild(tr);
       host.appendChild(X.wrap);
-      pgweNote(host, 'Edge colors: green helps the team the numbers favor, red helps the other side. CFBD’s postgame win probability is its own model, shown only as a second opinion.');
+      pgweNote(host, 'Blue edges help the team the numbers favor; red edges help the other side. CFBD’s postgame win probability is its own model, shown only as a second opinion.');
     }).catch(function (e) { p5Fail(host, e); });
   }
   function buildPgwe() {
