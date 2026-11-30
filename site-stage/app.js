@@ -224,7 +224,7 @@
      deeper numbers) share one filter bar and one offense/defense switch, and only load when
      their tab is open. The address bar always holds the current view, so a link reopens it. */
   var TEAM_TABS = [
-    { id: 'overview', label: 'Overview', nums: ['01', '35', '31', '21', '20', '30', '02', '03', '07', '16'] },
+    { id: 'overview', label: 'Overview', nums: ['01', '35', '36', '31', '21', '20', '30', '02', '03', '07', '16'] },
     { id: 'playcalling', label: 'Playcalling', nums: ['12', '33', '13', '23', '24', '29', '06'] },
     { id: 'field', label: 'On the field', nums: ['14', '05'] },
     { id: 'units', label: 'Players & units', nums: ['15', '32', '22', '34', '27', '28', '17', '08'] },
@@ -266,7 +266,7 @@
   function muQueue() { if (muQueued) return; muQueued = true; setTimeout(function () { muQueued = false; muView(); }, 60); }
   window.addEventListener('scroll', muQueue, { passive: true });
   window.addEventListener('resize', muQueue);
-  var LAZY = { '25': function () { buildProgram(); }, '26': function () { buildComps(); }, '27': function () { buildPortal(); }, '22': function () { buildPressure(); }, '23': function () { buildSitu(); }, '24': function () { buildFourth(); }, '20': function () { buildAdj(); }, '21': function () { buildTrend(); }, '19': function () { buildTeamMatchups(); }, '16': function () { buildATS(); }, '17': function () { buildTeamTalent(); }, '18': function () { buildYoY(); buildHistory(); }, '28': function () { buildRecruits(); }, '29': function () { buildHalves(); }, '30': function () { buildUnitGames(); }, '31': function () { buildReview(); }, '32': function () { buildHighs(); }, '33': function () { buildPcGames(); }, '34': function () { buildIncoming(); }, '35': function () { buildRanks(); } };
+  var LAZY = { '25': function () { buildProgram(); }, '26': function () { buildComps(); }, '27': function () { buildPortal(); }, '22': function () { buildPressure(); }, '23': function () { buildSitu(); }, '24': function () { buildFourth(); }, '20': function () { buildAdj(); }, '21': function () { buildTrend(); }, '19': function () { buildTeamMatchups(); }, '16': function () { buildATS(); }, '17': function () { buildTeamTalent(); }, '18': function () { buildYoY(); buildHistory(); }, '28': function () { buildRecruits(); }, '29': function () { buildHalves(); }, '30': function () { buildUnitGames(); }, '31': function () { buildReview(); }, '32': function () { buildHighs(); }, '33': function () { buildPcGames(); }, '34': function () { buildIncoming(); }, '35': function () { buildRanks(); }, '36': function () { buildPgwe(); } };
   state.teamTab = state.teamTab || 'overview'; state.gSide = state.gSide || 0;
   state.liveKey = 0; state.liveDone = {};
 
@@ -4894,6 +4894,100 @@
     }).catch(function (e) { p5Fail(host, e); });
   }
 
+  /* ---- postgame win expectancy: the five factors turned into an expected margin, then a win chance ----
+     Weights and the curve are fitted in the database (pgwe_params) on every FBS game of 2025 and 2026. */
+  var PGWE_F = [
+    ['Success rate', 'sr', 'c_sr', function (v) { return pct(v, 1); }],
+    ['Explosiveness (IsoPPP)', 'iso', 'c_iso', function (v) { return num(v, 2); }],
+    ['Field position (avg start)', 'st', 'c_st', function (v) { return v == null ? '–' : 'own ' + num(v, 1); }],
+    ['Finishing drives (pts per trip inside 40)', 'ppt', 'c_ppt', null],
+    ['Turnovers (giveaways)', 'tov', 'c_to', function (v) { return v == null ? '–' : String(v); }]
+  ];
+  function pgweNote(host, extra) {
+    var n = h('p', 'tblnote');
+    n.innerHTML = 'How it works: each team’s success rate, explosiveness (EPA on successful plays), average starting field position, ' +
+      'points per trip inside the opponent’s 40 and giveaways are compared, and each gap is converted to points with weights fitted on every FBS game ' +
+      'of 2025 and 2026 (success rate carries about 47% of the weight, explosiveness 17%, finishing drives 14%, field position 13%, turnovers 9%). ' +
+      'That expected margin becomes a win chance on a fitted curve: 1 / (1 + 10^(−margin / 9.45)). Fitted on 2025 alone, it explained 91% of the ' +
+      'scoring margins in 2026 games it had never seen. Touchdown drives are counted as 7 points. ' + (extra || '');
+    host.appendChild(n);
+  }
+  function boxPgwe(gid) {
+    var host = document.getElementById('boxPGWE'); if (!host) return;
+    if (host.dataset.gid === String(gid) && host.childNodes.length) return;
+    host.dataset.gid = String(gid); p5Loading(host);
+    xGet('pgwe_game', { game: gid }).then(function (j) {
+      if (host.dataset.gid !== String(gid)) return;
+      host.innerHTML = '';
+      var T = (j && j.teams) || [];
+      var sec = host.closest('section'); if (sec) sec.hidden = T.length !== 2;
+      if (T.length !== 2) return;
+      var A = T[0], H = T[1];                         /* ordered away, home */
+      var fav = A.xm >= 0 ? A : H, oth = fav === A ? H : A, win = A.margin > 0 ? A : H;
+      var lede = h('p', 'pglede');
+      lede.innerHTML = 'On how the game played, <b>' + fav.team + ' wins it ' + pct(fav.pgwe, 0) + ' of the time</b>, an expected margin of ' +
+        num(Math.abs(fav.xm), 1) + ' points. ' + (win === fav
+          ? win.team + ' did win, by ' + Math.abs(win.margin) + '.'
+          : '<b>' + win.team + ' won anyway</b>, by ' + Math.abs(win.margin) + ': the scoreboard and the box score disagree.');
+      host.appendChild(lede);
+      p5Cards(host, [
+        [A.team, pct(A.pgwe, 0), 'expected margin ' + sgn(A.xm, 1) + ' · actual ' + sgn(A.margin, 0), null, null],
+        [H.team, pct(H.pgwe, 0), 'expected margin ' + sgn(H.xm, 1) + ' · actual ' + sgn(H.margin, 0), null, null],
+        ['CFBD’s model', A.cfbd == null ? '–' : pct(A.cfbd, 0) + ' / ' + pct(H.cfbd, 0), A.team + ' / ' + H.team + ', for comparison']]);
+      var X = tbl(['Factor', A.team, H.team, 'Edge in points']);
+      var pos = css('--pos');
+      PGWE_F.forEach(function (f) {
+        var tr = h('tr'); tr.appendChild(td('pclab', f[0]));
+        [A, H].forEach(function (t) {
+          tr.appendChild(td('nd', f[3] ? f[3](t[f[1]]) : (t.trips ? num(t.ppt, 2) + ' (' + t.trips + ')' : 'no trips')));
+        });
+        var e = +A[f[2]], who = e >= 0 ? A : H, c = td('nd', Math.abs(e) < 0.05 ? 'even' : who.team + ' +' + num(Math.abs(e), 1));
+        if (Math.abs(e) >= 0.05) c.style.color = who === fav ? pos : css('--neg');
+        tr.appendChild(c); X.tb.appendChild(tr);
+      });
+      var tr = h('tr', 'agg'); tr.appendChild(td('pclab', 'Expected margin'));
+      tr.appendChild(td('nd', sgn(A.xm, 1))); tr.appendChild(td('nd', sgn(H.xm, 1)));
+      tr.appendChild(td('nd', fav.team + ' +' + num(Math.abs(fav.xm), 1))); X.tb.appendChild(tr);
+      host.appendChild(X.wrap);
+      pgweNote(host, 'Edge colors: green helps the team the numbers favor, red helps the other side. CFBD’s postgame win probability is its own model, shown only as a second opinion.');
+    }).catch(function (e) { p5Fail(host, e); });
+  }
+  function buildPgwe() {
+    var host = document.getElementById('pgweBody'); if (!host) return;
+    var team = state.team; p5Loading(host);
+    xGet('pgwe_team', { team: team, season: state.season }).then(function (j) {
+      if (team !== state.team) return;
+      host.innerHTML = '';
+      var G = (j && j.games) || [], S = j && j.summary;
+      if (!G.length) { host.appendChild(h('p', 'ax', 'No completed games with play-by-play yet.')); return; }
+      if (S) {
+        var luck = S.w - S.xw;
+        p5Cards(host, [
+          ['Expected wins', num(S.xw, 1), 'actual ' + S.w + '-' + (S.g - S.w) + ' · #' + S.xw_rk + ' of ' + S.pool, S.xw_rk, S.pool],
+          ['Wins vs expected', sgn(luck, 1), luck >= 0.5 ? 'won more than it played' : luck <= -0.5 ? 'played better than its record' : 'record matches the play', S.luck_rk, S.pool],
+          ['Avg expected margin', sgn(S.xm, 1), 'actual ' + sgn(S.am, 1) + ' · #' + S.xm_rk + ' of ' + S.pool, S.xm_rk, S.pool]]);
+      }
+      var X = tbl(['Wk', 'Opponent', 'Result', 'Win expectancy', 'Expected margin', 'Success', 'Explosive', 'Field pos', 'Finishing', 'Turnovers', 'CFBD']);
+      G.forEach(function (g) {
+        var tr = h('tr', 'clickable'); tr.title = 'Open the box score';
+        tr.onclick = function () { vstate.boxGame = g.game_id; setView('box'); };
+        tr.appendChild(td('rk', g.week));
+        tr.appendChild(td('pclab', (g.home ? 'vs ' : 'at ') + g.opp));
+        var res = td('nd', (g.margin > 0 ? 'W ' : 'L ') + g.pts + '-' + g.opp_pts); res.style.color = css(g.margin > 0 ? '--pos' : '--neg'); tr.appendChild(res);
+        var pc = td('nd pcshade', pct(g.pgwe, 0)); pc.style.background = shade(+g.pgwe);
+        if ((g.margin > 0) !== (g.pgwe >= 0.5)) pc.title = g.margin > 0 ? 'Won a game the numbers say it loses more often than not' : 'Lost a game the numbers say it wins more often than not';
+        tr.appendChild(pc);
+        tr.appendChild(td('nd', sgn(g.xm, 1)));
+        (g.c || []).forEach(function (v) { var c = td('nd', Math.abs(v) < 0.05 ? '0.0' : sgn(v, 1)); if (Math.abs(v) >= 1) c.style.color = css(v > 0 ? '--pos' : '--neg'); tr.appendChild(c); });
+        tr.appendChild(td('nd', g.cfbd == null ? '–' : pct(g.cfbd, 0)));
+        X.tb.appendChild(tr);
+      });
+      host.appendChild(X.wrap);
+      pgweNote(host, 'The five factor columns are each factor’s share of the expected margin, in points (positive favors ' + team + '). ' +
+        'Expected wins add up the win expectancy of every game; ranks are against all FBS teams. Tap a game for its box score.');
+    }).catch(function (e) { p5Fail(host, e); });
+  }
+
   /* =====================================================================
      Views. The team page is one thing; a weekly slate and league-wide
      tables are another shape entirely, so they get their own screens
@@ -6165,6 +6259,7 @@
     }
     };
     if (!keepD) { dt.dataset.gid = gidD || ''; if (gidD) boxDrivesNew(dt, gidD, oldDrives); else oldDrives(); }
+    if (gidD && g.played) boxPgwe(gidD); else { var pgS = document.getElementById('boxPGWE'); if (pgS) { pgS.innerHTML = ''; pgS.dataset.gid = ''; pgS.closest('section').hidden = true; } }
 
     /* player box */
     var teams = [away ? away.team : g.away_team, home ? home.team : g.home_team];
